@@ -1,0 +1,65 @@
+# PGCap Configuration File
+# This file contains all hyperparameters and settings for the framework
+
+# Model Configuration
+model:
+  base_lvlm: "llava-1.5-7b"  # Options: "llava-1.5-7b", "instructblip-vicuna-7b"
+  device: "cuda"  # Options: "cuda", "cpu"
+  
+# Groundedness Score Module
+groundedness:
+  target_layer: "blocks[-1].norm1"  # Layer for Grad-CAM
+  top_k_percentile: 10.0  # Top-k% patches for GS calculation
+  threshold: 0.35  # Hallucination detection threshold τ
+  
+# LoRA Re-writer Module
+lora:
+  base_model: "gpt2"  # Base language model for re-writer
+  rank: 8  # LoRA rank r
+  alpha: 16  # LoRA scaling factor α
+  dropout: 0.1  # LoRA dropout
+  target_modules: ["q_proj", "v_proj"]  # Modules to apply LoRA
+  num_layers: 2  # Number of decoder layers
+  
+# Training Configuration
+training:
+  num_epochs: 5
+  batch_size: 16
+  learning_rate: 2.0e-5
+  warmup_ratio: 0.1
+  weight_decay: 0.01
+  gradient_clip: 1.0
+  save_steps: 1000
+  logging_steps: 100
+  
+# Dataset Configuration
+dataset:
+  coco_root: "./data/coco/"
+  coco_annotations: "./data/coco/karpathy_split.json"
+  coco_instances: "./data/coco/annotations/instances_val2014.json"
+  coco_captions: "./data/coco/annotations/captions_val2014.json"
+  pope_file: "./data/pope/pope_questions.json"
+  max_training_samples: 10000  # Limit for efficiency
+  num_workers: 4
+  
+# Evaluation Configuration
+evaluation:
+  eval_split: "test"  # Options: "val", "test"
+  max_eval_samples: null  # null = evaluate all
+  metrics: ["CIDEr", "SPICE", "CHAIRs", "CHAIRi", "POPE", "TIGEr"]
+  
+# Output Configuration
+output:
+  output_dir: "./outputs"
+  checkpoint_dir: "./checkpoints"
+  log_dir: "./logs"
+  save_intermediate: true  # Save intermediate results
+  
+# Generation Configuration
+generation:
+  max_length: 50
+  num_beams: 4
+  temperature: 0.7
+  top_p: 0.9
+  no_repeat_ngram_size: 3
+  early_stopping: true

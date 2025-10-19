@@ -1,0 +1,454 @@
+"""
+Dataset loaders for PGCap framework.
+Handles COCO, POPE, VizWiz, and TextCaps datasets.
+"""
+
+import torch
+from torch.utils.data import Dataset, DataLoader
+from PIL import Image
+import json
+import os
+from typing import List, Dict, Tuple, Optional
+import numpy as np
+
+
+class COCOCaptionDataset(Dataset):
+    """
+    COCO Captions dataset loader using Karpathy split.
+    """
+    
+    def __init__(
+        self,
+        images_root: str,
+        annotations_file: str,
+        split: str = 'train',
+        transform=None,
+        max_samples: int = None
+    ):
+        """
+        Args:
+            images_root: Root directory containing COCO images
+            annotations_file: Path to Karpathy split JSON file
+            split: 'train', 'val', or 'test'
+            transform: Image transformations
+            max_samples: Maximum number of samples (for debugging)
+        """
+        self.images_root = images_root
+        self.transform = transform
+        self.split = split
+        
+        # Load annotations
+        with open(annotations_file, 'r') as f:
+            data = json.load(f)
+        
+        # Filter by split
+        self.samples = [
+            item for item in data['images']
+            if item['split'] == split
+        ]
+        
+        if max_samples:
+            self.samples = self.samples[:max_samples]
+        
+        print(f"Loaded {len(self.samples)} samples from COCO {split} split")
+    
+    def __len__(self):
+        return len(self.samples)
+    
+    def __getitem__(self, idx):
+        sample = self.samples[idx]
+        
+        # Load image
+        image_path = os.path.join(self.images_root, sample['filename'])
+        image = Image.open(image_path).convert('RGB')
+        
+        if self.transform:
+            image = self.transform(image)
+        
+        # Get captions
+        captions = [sent['raw'] for sent in sample['sentences']]
+        
+        return {
+            'image': image,
+            'image_id': sample['cocoid'],
+            'captions': captions,
+            'filename': sample['filename']
+        }
+
+
+class POPEDataset(Dataset):
+    """
+    POPE (Polling-based Object Probing Evaluation) dataset.
+    """
+    
+    def __init__(
+        self,
+        images_root: str,
+        pope_file: str,
+        transform=None
+    ):
+        """
+        Args:
+            images_root: Root directory containing images
+            pope_file: Path to POPE questions JSON file
+            transform: Image transformations
+        """
+        self.images_root = images_root
+        self.transform = transform
+        
+        # Load POPE questions
+        with open(pope_file, 'r') as f:
+            self.questions = json.load(f)
+        
+        print(f"Loaded {len(self.questions)} POPE questions")
+    
+    def __len__(self):
+        return len(self.questions)
+    
+    def __getitem__(self, idx):
+        question_data = self.questions[idx]
+        
+        # Load image
+        image_path = os.path.join(self.images_root, question_data['image'])
+        image = Image.open(image_path).convert('RGB')
+        
+        if self.transform:
+            image = self.transform(image)
+        
+        return {
+            'image': image,
+            'question': question_data['text'],
+            'answer': question_data['label'],
+            'question_id': question_data['question_id'],
+            'image_id': question_data['image_id']
+        }
+
+
+class VizWizDataset(Dataset):
+    """
+    VizWiz-VQA dataset for real-world visual question answering.
+    """
+    
+    def __init__(
+        self,
+        images_root: str,
+        annotations_file: str,
+        transform=None
+    ):
+        """
+        Args:
+            images_root: Root directory containing VizWiz images
+            annotations_file: Path to annotations JSON file
+            transform: Image transformations
+        """
+        self.images_root = images_root
+        self.transform = transform
+        
+        # Load annotations
+        with open(annotations_file, 'r') as f:
+            self.annotations = json.load(f)
+        
+        print(f"Loaded {len(self.annotations)} VizWiz samples")
+    
+    def __len__(self):
+        return len(self.annotations)
+    
+    def __getitem__(self, idx):
+        annotation = self.annotations[idx]
+        
+        # Load image
+        image_path = os.path.join(self.images_root, annotation['image'])
+        image = Image.open(image_path).convert('RGB')
+        
+        if self.transform:
+            image = self.transform(image)
+        
+        return {
+            'image': image,
+            'question': annotation['question'],
+            'answers': annotation['answers'],
+            'image_id': annotation['image'],
+            'answerable': annotation.get('answerable', 1)
+        }
+
+
+class TextCapsDataset(Dataset):
+    """
+    TextCaps dataset for image captioning with reading comprehension.
+    """
+    
+    def __init__(
+        self,
+        images_root: str,
+        annotations_file: str,
+        split: str = 'train',
+        transform=None
+    ):
+        """
+        Args:
+            images_root: Root directory containing TextCaps images
+            annotations_file: Path to annotations JSON file
+            split: 'train', 'val', or 'test'
+            transform: Image transformations
+        """
+        self.images_root = images_root
+        self.transform = transform
+        self.split = split
+        
+        # Load annotations
+        with open(annotations_file, 'r') as f:
+            data = json.load(f)
+        
+        # Filter by split
+        self.annotations = [
+            ann for ann in data['data']
+            if ann['split'] == split
+        ]
+        
+        print(f"Loaded {len(self.annotations)} TextCaps {split} samples")
+    
+    def __len__(self):
+        return len(self.annotations)
+    
+    def __getitem__(self, idx):
+        annotation = self.annotations[idx]
+        
+        # Load image
+        image_path = os.path.join(self.images_root, annotation['image_id'] + '.jpg')
+        image = Image.open(image_path).convert('RGB')
+        
+        if self.transform:
+            image = self.transform(image)
+        
+        return {
+            'image': image,
+            'caption': annotation['caption_str'],
+            'image_id': annotation['image_id'],
+            'reference_strs': annotation.get('reference_strs', [])
+        }
+
+
+class HallucinationCorrectionDataset(Dataset):
+    """
+    Dataset for training the LoRA Re-writer module.
+    Contains initial captions, hallucination masks, and ground-truth captions.
+    """
+    
+    def __init__(
+        self,
+        data_file: str,
+        tokenizer,
+        max_length: int = 512
+    ):
+        """
+        Args:
+            data_file: Path to JSON file with training data
+            tokenizer: Tokenizer for text encoding
+            max_length: Maximum sequence length
+        """
+        self.tokenizer = tokenizer
+        self.max_length = max_length
+        
+        # Load data
+        with open(data_file, 'r') as f:
+            self.data = json.load(f)
+        
+        print(f"Loaded {len(self.data)} training samples for re-writer")
+    
+    def __len__(self):
+        return len(self.data)
+    
+    def __getitem__(self, idx):
+        sample = self.data[idx]
+        
+        return {
+            'initial_caption': sample['initial_caption'],
+            'hallucination_mask': sample['hallucination_mask'],
+            'ground_truth': sample['ground_truth_caption'],
+            'image_id': sample.get('image_id', idx)
+        }
+
+
+def create_coco_dataloaders(
+    images_root: str,
+    annotations_file: str,
+    batch_size: int = 32,
+    num_workers: int = 4,
+    transform=None
+) -> Tuple[DataLoader, DataLoader, DataLoader]:
+    """
+    Create train, val, and test dataloaders for COCO.
+    
+    Args:
+        images_root: Root directory for COCO images
+        annotations_file: Path to Karpathy split annotations
+        batch_size: Batch size
+        num_workers: Number of data loading workers
+        transform: Image transformations
+        
+    Returns:
+        Tuple of (train_loader, val_loader, test_loader)
+    """
+    train_dataset = COCOCaptionDataset(
+        images_root=images_root,
+        annotations_file=annotations_file,
+        split='train',
+        transform=transform
+    )
+    
+    val_dataset = COCOCaptionDataset(
+        images_root=images_root,
+        annotations_file=annotations_file,
+        split='val',
+        transform=transform
+    )
+    
+    test_dataset = COCOCaptionDataset(
+        images_root=images_root,
+        annotations_file=annotations_file,
+        split='test',
+        transform=transform
+    )
+    
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+        pin_memory=True
+    )
+    
+    val_loader = DataLoader(
+        val_dataset,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=True
+    )
+    
+    test_loader = DataLoader(
+        test_dataset,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=True
+    )
+    
+    return train_loader, val_loader, test_loader
+
+
+def collate_fn_with_captions(batch):
+    """
+    Custom collate function for batches with multiple reference captions.
+    """
+    images = torch.stack([item['image'] for item in batch])
+    image_ids = [item['image_id'] for item in batch]
+    captions = [item['captions'] for item in batch]
+    filenames = [item['filename'] for item in batch]
+    
+    return {
+        'images': images,
+        'image_ids': image_ids,
+        'captions': captions,
+        'filenames': filenames
+    }
+
+
+def prepare_rewriter_training_data(
+    base_lvlm,
+    gs_module,
+    coco_dataset: COCOCaptionDataset,
+    threshold: float = 0.35,
+    output_file: str = 'rewriter_training_data.json',
+    max_samples: int = None
+) -> str:
+    """
+    Generate training data for the LoRA Re-writer by running base LVLM
+    and computing hallucination masks.
+    
+    Args:
+        base_lvlm: Base LVLM model
+        gs_module: Groundedness Score module
+        coco_dataset: COCO dataset
+        threshold: Hallucination threshold
+        output_file: Output JSON file path
+        max_samples: Maximum samples to process
+        
+    Returns:
+        Path to saved training data file
+    """
+    from tqdm import tqdm
+    from pgcap_framework import ObjectTokenIdentifier
+    
+    training_data = []
+    object_identifier = ObjectTokenIdentifier()
+    
+    samples_to_process = len(coco_dataset) if max_samples is None else min(max_samples, len(coco_dataset))
+    
+    for idx in tqdm(range(samples_to_process), desc="Generating training data"):
+        sample = coco_dataset[idx]
+        image = sample['image']
+        ground_truth_captions = sample['captions']
+        
+        # Generate initial caption with base LVLM
+        # Note: Implementation depends on specific LVLM architecture
+        # This is a placeholder
+        try:
+            with torch.no_grad():
+                initial_caption = base_lvlm.generate_caption(image)
+                logits = base_lvlm.get_logits()
+            
+            # Identify object tokens
+            object_indices = object_identifier.identify_object_nouns(initial_caption)
+            
+            # Compute hallucination mask
+            tokens = initial_caption.split()
+            hallucination_mask = [0] * len(tokens)
+            
+            for token_idx in object_indices:
+                if token_idx < len(tokens):
+                    gs = gs_module(
+                        image=image,
+                        token_idx=token_idx,
+                        logits=logits
+                    )
+                    
+                    if gs < threshold:
+                        hallucination_mask[token_idx] = 1
+            
+            # Add to training data
+            training_data.append({
+                'image_id': sample['image_id'],
+                'initial_caption': initial_caption,
+                'hallucination_mask': hallucination_mask,
+                'ground_truth_caption': ground_truth_captions[0]  # Use first reference
+            })
+            
+        except Exception as e:
+            print(f"Error processing sample {idx}: {e}")
+            continue
+    
+    # Save training data
+    with open(output_file, 'w') as f:
+        json.dump(training_data, f, indent=2)
+    
+    print(f"Saved {len(training_data)} training samples to {output_file}")
+    
+    return output_file
+
+
+if __name__ == "__main__":
+    # Example usage
+    print("Dataset loaders module initialized successfully!")
+    
+    # Example: Load COCO dataset
+    # train_loader, val_loader, test_loader = create_coco_dataloaders(
+    #     images_root="/path/to/coco/images",
+    #     annotations_file="/path/to/karpathy_split.json",
+    #     batch_size=32
+    # )
+    # 
+    # for batch in train_loader:
+    #     images = batch['images']
+    #     captions = batch['captions']
+    #     break
