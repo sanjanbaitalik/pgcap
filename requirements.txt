@@ -1,43 +1,43 @@
 # PGCap Framework Requirements
 
 # Core deep learning libraries
-torch>=2.0.0
-torchvision>=0.15.0
-numpy>=1.24.0
+torch
+torchvision
+numpy
 
 # Transformers and model libraries
-transformers>=4.30.0
-peft>=0.4.0
-accelerate>=0.20.0
+transformers
+peft
+accelerate
 
 # Vision and language models
-timm>=0.9.0
-einops>=0.6.1
+timm
+einops
 
 # Computer vision utilities
-opencv-python>=4.8.0
-Pillow>=10.0.0
-pytorch-grad-cam>=1.4.8
+opencv-python
+Pillow
+pytorch-grad-cam
 
 # NLP utilities
-spacy>=3.5.0
-nltk>=3.8.0
+spacy
+nltk
 
 # COCO evaluation
-pycocotools>=2.0.6
-pycocoevalcap>=1.2
+pycocotools
+pycocoevalcap
 
 # Data processing
-pandas>=2.0.0
-scikit-learn>=1.3.0
+pandas
+scikit-learn
 
 # Progress bars and utilities
-tqdm>=4.65.0
-tensorboard>=2.13.0
+tqdm
+tensorboard
 
 # Configuration and logging
-pyyaml>=6.0
-omegaconf>=2.3.0
+pyyaml
+omegaconf
 
 # Optional: For specific models
 # Install LLaVA separately if using LLaVA models:
@@ -46,6 +46,6 @@ omegaconf>=2.3.0
 # For InstructBLIP, transformers should be sufficient
 
 # Additional utilities
-jupyter>=1.0.0
-matplotlib>=3.7.0
-seaborn>=0.12.0
+jupyter
+matplotlib
+seaborn
