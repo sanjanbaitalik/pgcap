@@ -285,10 +285,13 @@ class TIGErMetric:
             return 0.0
         
         # Prepare inputs
+        # Processor expects a list of strings, not nested list
         inputs = self.processor(
-            text=[noun_phrases],
+            text=noun_phrases,
             images=image,
-            return_tensors="pt"
+            return_tensors="pt",
+            padding=True,
+            truncation=True
         ).to(self.device)
         
         # Get predictions

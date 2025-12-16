@@ -3,12 +3,13 @@
 # Core deep learning libraries
 torch
 torchvision
-numpy
+numpy>=2.0.0
 
 # Transformers and model libraries
 transformers
 peft
 accelerate
+httpx>=0.25.0
 
 # Vision and language models
 timm

@@ -60,16 +60,155 @@ class GroundednessScoreModule:
         """Get the target layer from the model based on layer name."""
         # This is model-specific; adjust based on your LVLM architecture
         # For ViT-based encoders, target the final norm layer
-        if hasattr(self.model, 'vision_tower'):
-            # LLaVA-style architecture
-            vision_model = self.model.vision_tower
-            if 'blocks' in self.target_layer_name:
-                return vision_model.vision_model.encoder.layers[-1].layer_norm1
-        elif hasattr(self.model, 'visual_encoder'):
-            # InstructBLIP-style architecture
-            return self.model.visual_encoder.blocks[-1].norm1
-        else:
-            raise ValueError("Could not find vision encoder in model")
+        
+        print("\n" + "="*60)
+        print("🔍 VISION ENCODER DETECTION - ENHANCED DEBUGGING")
+        print("="*60)
+        print(f"Model type: {type(self.model)}")
+        print(f"Model class: {self.model.__class__.__name__}")
+        
+        def traverse_model(module, path="model"):
+            """Helper to find vision encoder layers."""
+            print(f"\n→ Starting vision encoder search...")
+            try:
+                # Get the actual model (handle wrappers)
+                actual_model = self.model
+                print(f"  Initial model: {type(actual_model)}")
+                
+                if hasattr(self.model, 'model'):
+                    actual_model = self.model.model
+                    print(f"  Unwrapped to: {type(actual_model)}")
+                
+                # Try to get vision_tower via method call (LLaVA style)
+                vision_tower = None
+                if hasattr(actual_model, 'get_vision_tower'):
+                    vision_tower = actual_model.get_vision_tower()
+                    print(f"Got vision tower via get_vision_tower() method: {type(vision_tower)}")
+                elif hasattr(actual_model, 'vision_tower'):
+                    vision_tower = actual_model.vision_tower
+                    print(f"Got vision tower via attribute: {type(vision_tower)}")
+                
+                # If we have vision_tower, navigate to the encoder
+                if vision_tower is not None:
+                    # Check if vision_tower is a list/ModuleList (LLaVA sometimes wraps it)
+                    if hasattr(vision_tower, '__len__') and hasattr(vision_tower, '__getitem__'):
+                        print(f"vision_tower is a sequence with length: {len(vision_tower)}")
+                        if len(vision_tower) > 0:
+                            vision_tower = vision_tower[0]
+                            print(f"Using vision_tower[0]: {type(vision_tower)}")
+                    
+                    # Check if vision_tower has another vision_tower (double nesting)
+                    if hasattr(vision_tower, 'vision_tower'):
+                        vision_tower = vision_tower.vision_tower
+                        print(f"Found nested vision_tower: {type(vision_tower)}")
+                    
+                    # Navigate to vision model encoder
+                    if hasattr(vision_tower, 'vision_model'):
+                        vision_model = vision_tower.vision_model
+                        print(f"Found vision_model: {type(vision_model)}")
+                        if hasattr(vision_model, 'encoder'):
+                            encoder = vision_model.encoder
+                            print(f"Found encoder with {len(encoder.layers)} layers")
+                            if hasattr(encoder, 'layers') and len(encoder.layers) > 0:
+                                last_layer = encoder.layers[-1]
+                                # Try different normalization layer names
+                                for norm_name in ['layer_norm1', 'norm1', 'ln_1', 'layernorm']:
+                                    if hasattr(last_layer, norm_name):
+                                        print(f"✓ Found vision encoder at: vision_tower.vision_model.encoder.layers[-1].{norm_name}")
+                                        return getattr(last_layer, norm_name)
+                
+                # Try InstructBLIP-style architecture
+                if hasattr(actual_model, 'visual_encoder'):
+                    visual_encoder = actual_model.visual_encoder
+                    if hasattr(visual_encoder, 'blocks') and len(visual_encoder.blocks) > 0:
+                        last_block = visual_encoder.blocks[-1]
+                        for norm_name in ['norm1', 'layer_norm1', 'ln_1']:
+                            if hasattr(last_block, norm_name):
+                                print(f"✓ Found vision encoder at: model.visual_encoder.blocks[-1].{norm_name}")
+                                return getattr(last_block, norm_name)
+                
+                # Try CLIP-style direct access
+                if hasattr(actual_model, 'vision_model'):
+                    vision_model = actual_model.vision_model
+                    if hasattr(vision_model, 'encoder'):
+                        encoder = vision_model.encoder
+                        if hasattr(encoder, 'layers') and len(encoder.layers) > 0:
+                            last_layer = encoder.layers[-1]
+                            for norm_name in ['layer_norm1', 'norm1', 'ln_1']:
+                                if hasattr(last_layer, norm_name):
+                                    print(f"✓ Found vision encoder at: model.vision_model.encoder.layers[-1].{norm_name}")
+                                    return getattr(last_layer, norm_name)
+                
+            except (AttributeError, IndexError, TypeError) as e:
+                print(f"Error traversing model: {e}")
+            
+            return None
+        
+        target_layer = traverse_model(self.model)
+        
+        if target_layer is None:
+            # Print model structure for debugging
+            print("\n" + "="*60)
+            print("❌ ERROR: Could not find vision encoder")
+            print("="*60)
+            print("\n📋 Model Structure Analysis:")
+            print(f"  Model type: {type(self.model)}")
+            print(f"  Model class: {self.model.__class__.__name__}")
+            
+            # Check for wrapped model
+            actual_model = self.model
+            if hasattr(self.model, 'model'):
+                actual_model = self.model.model
+                print(f"\n  Unwrapped model type: {type(actual_model)}")
+                print(f"  Unwrapped class: {actual_model.__class__.__name__}")
+            
+            # List all attributes
+            all_attrs = [a for a in dir(actual_model) if not a.startswith('_')]
+            print(f"\n  Total attributes: {len(all_attrs)}")
+            print(f"  First 30 attributes: {all_attrs[:30]}")
+            
+            # Find vision-related attributes
+            vision_attrs = [a for a in all_attrs if 'vision' in a.lower()]
+            print(f"\n  Vision-related attributes: {vision_attrs if vision_attrs else 'None found'}")
+            
+            # Check for get_vision_tower method
+            if hasattr(actual_model, 'get_vision_tower'):
+                print(f"\n  ✓ Has get_vision_tower() method")
+                try:
+                    vt = actual_model.get_vision_tower()
+                    print(f"    get_vision_tower() returned: {type(vt)}")
+                    print(f"    Is it a list/sequence? {hasattr(vt, '__len__')}")
+                    if hasattr(vt, '__len__'):
+                        print(f"    Length: {len(vt)}")
+                except Exception as e:
+                    print(f"    Error calling get_vision_tower(): {e}")
+            
+            # Try to inspect vision_tower attribute if it exists
+            if hasattr(actual_model, 'vision_tower'):
+                vt = actual_model.vision_tower
+                print(f"\n  ✓ Has vision_tower attribute")
+                print(f"    Type: {type(vt)}")
+                print(f"    Class: {vt.__class__.__name__}")
+                print(f"    Is list/sequence? {hasattr(vt, '__len__')}")
+                if hasattr(vt, '__len__'):
+                    print(f"    Length: {len(vt)}")
+                    if len(vt) > 0:
+                        print(f"    First element type: {type(vt[0])}")
+                
+                # Show attributes of vision_tower
+                vt_attrs = [a for a in dir(vt) if not a.startswith('_')]
+                print(f"    Attributes (first 20): {vt_attrs[:20]}")
+            
+            print("\n" + "="*60)
+            print("💡 Please share this output to help diagnose the issue")
+            print("="*60)
+            
+            raise ValueError(
+                "Could not find vision encoder in model. "
+                "Please check the model structure printed above and update the path detection logic."
+            )
+        
+        return target_layer
     
     def _register_hooks(self):
         """Register forward and backward hooks to capture activations and gradients."""
@@ -103,7 +242,12 @@ class GroundednessScoreModule:
         target_logit = logits[0, token_idx]
         
         # Backward pass to get gradients
-        self.model.zero_grad()
+        # Handle wrapper objects - get the actual model
+        actual_model = self.model
+        if hasattr(self.model, 'model'):
+            actual_model = self.model.model
+        
+        actual_model.zero_grad()
         target_logit.backward(retain_graph=True)
         
         # Get activations and gradients
@@ -248,20 +392,22 @@ class LoRARewriterModule(nn.Module):
             self.tokenizer.pad_token = self.tokenizer.eos_token
         
         # Load base model
+        # Use float32 for consistency
         self.base_model = AutoModelForCausalLM.from_pretrained(
             base_model_name,
-            torch_dtype=torch.float16 if device == "cuda" else torch.float32
+            torch_dtype=torch.float32
         )
         
         # Resize embeddings for new tokens
         self.base_model.resize_token_embeddings(len(self.tokenizer))
         
         # Configure LoRA
+        # GPT-2 uses 'c_attn' for combined QKV projection, or we can target all linear layers
         lora_config = LoraConfig(
             task_type=TaskType.CAUSAL_LM,
             r=lora_rank,
             lora_alpha=lora_alpha,
-            target_modules=["q_proj", "v_proj"],  # Apply to Q and V projections
+            target_modules=["c_attn", "c_proj"],  # GPT-2 attention projection layers
             lora_dropout=0.1,
             bias="none"
         )
@@ -269,7 +415,7 @@ class LoRARewriterModule(nn.Module):
         # Apply LoRA to model
         self.model = get_peft_model(self.base_model, lora_config)
         self.model.to(device)
-        
+    
     def prepare_input(
         self, 
         caption: str, 
@@ -327,9 +473,15 @@ class LoRARewriterModule(nn.Module):
             padding=True,
             truncation=True,
             max_length=512
-        ).to(self.device)
+        )
         
-        # Generate
+        # Move to device and ensure correct dtype
+        inputs = {k: v.to(self.device) for k, v in inputs.items()}
+        
+        # Ensure model is in eval mode
+        self.model.eval()
+        
+        # Generate without mixed precision
         with torch.no_grad():
             outputs = self.model.generate(
                 **inputs,
@@ -430,13 +582,14 @@ class PGCapFramework:
         else:
             raise NotImplementedError("Image encoding not implemented for this model")
     
-    def generate_initial_caption(
+    def generate_initial_caption_from_embeddings(
         self, 
         image_embeddings: torch.Tensor,
         max_length: int = 50
     ) -> Tuple[str, torch.Tensor]:
         """
-        Generate initial caption using base LVLM.
+        Generate initial caption using base LVLM from pre-encoded embeddings.
+        This is a fallback method for models that support it.
         
         Args:
             image_embeddings: Encoded image features
@@ -504,23 +657,139 @@ class PGCapFramework:
             if token_idx >= len(tokens):
                 continue
             
-            # Compute Groundedness Score
-            gs = self.gs_module(
-                image=image_tensor,
-                token_idx=token_idx,
-                logits=logits
-            )
-            
-            # Flag as hallucination if below threshold
-            if gs < self.threshold:
+            # Check if logits have gradients (required for Grad-CAM)
+            if logits is None or not logits.requires_grad:
+                # Fallback: mark all object nouns as potential hallucinations
+                # This is a simplified heuristic when Grad-CAM is not available
                 hallucination_mask[token_idx] = 1
+                continue
+            
+            # Compute Groundedness Score using Grad-CAM
+            try:
+                gs = self.gs_module(
+                    image=image_tensor,
+                    token_idx=token_idx,
+                    logits=logits
+                )
+                
+                # Flag as hallucination if below threshold
+                if gs < self.threshold:
+                    hallucination_mask[token_idx] = 1
+            except RuntimeError as e:
+                # If Grad-CAM fails, use fallback heuristic
+                if "does not require grad" in str(e):
+                    hallucination_mask[token_idx] = 1
+                else:
+                    raise
         
         return hallucination_mask
+    
+    def generate_with_gradients(
+        self,
+        image: Image.Image,
+        max_length: int = 50
+    ) -> tuple:
+        """
+        Generate caption with gradient tracking for Grad-CAM.
+        
+        This method performs a custom forward pass through LLaVA,
+        keeping gradients enabled to compute Grad-CAM scores.
+        
+        Args:
+            image: Input image
+            max_length: Maximum caption length
+            
+        Returns:
+            tuple: (caption_text, logits_with_gradients)
+        """
+        from llava.mm_utils import process_images, tokenizer_image_token
+        from llava.constants import IMAGE_TOKEN_INDEX
+        
+        # Get model components
+        model = self.base_lvlm.model
+        tokenizer = self.base_lvlm.tokenizer
+        image_processor = self.base_lvlm.image_processor
+        
+        # Prepare prompt
+        prompt = "USER: <image>\nDescribe this image in detail. ASSISTANT:"
+        
+        # Process image
+        image_tensor = process_images([image], image_processor, model.config)
+        image_tensor = image_tensor.to(self.device, dtype=torch.float32)
+        
+        # Tokenize prompt
+        input_ids = tokenizer_image_token(
+            prompt,
+            tokenizer,
+            IMAGE_TOKEN_INDEX,
+            return_tensors='pt'
+        ).unsqueeze(0).to(self.device)
+        
+        # Enable gradient tracking
+        model.train()  # Set to train mode to enable gradients
+        
+        # Forward pass with gradients
+        with torch.set_grad_enabled(True):
+            # Encode image
+            image_features = model.get_model().get_vision_tower()(image_tensor)
+            image_features = model.get_model().mm_projector(image_features)
+            
+            # Prepare inputs
+            attention_mask = torch.ones_like(input_ids)
+            
+            # Generate with gradients (manual autoregressive generation)
+            generated_ids = []
+            past_key_values = None
+            current_input_ids = input_ids
+            logits_list = []
+            
+            for step in range(max_length):
+                # Forward pass
+                outputs = model(
+                    input_ids=current_input_ids,
+                    attention_mask=attention_mask,
+                    images=image_tensor if step == 0 else None,
+                    past_key_values=past_key_values,
+                    use_cache=True,
+                    return_dict=True
+                )
+                
+                # Get next token logits
+                next_token_logits = outputs.logits[:, -1, :]
+                logits_list.append(next_token_logits)
+                
+                # Sample next token (greedy)
+                next_token_id = torch.argmax(next_token_logits, dim=-1)
+                generated_ids.append(next_token_id.item())
+                
+                # Check for EOS
+                if next_token_id.item() == tokenizer.eos_token_id:
+                    break
+                
+                # Prepare next input
+                current_input_ids = next_token_id.unsqueeze(0).unsqueeze(0)
+                attention_mask = torch.cat([
+                    attention_mask,
+                    torch.ones((1, 1), device=self.device, dtype=attention_mask.dtype)
+                ], dim=1)
+                past_key_values = outputs.past_key_values
+            
+            # Stack logits (keep gradients)
+            logits = torch.stack(logits_list, dim=1)  # [batch, seq_len, vocab_size]
+            
+        # Decode caption
+        caption = tokenizer.decode(generated_ids, skip_special_tokens=True)
+        
+        # Return to eval mode
+        model.eval()
+        
+        return caption, logits
     
     def __call__(
         self, 
         image: Image.Image,
-        return_intermediate: bool = False
+        return_intermediate: bool = False,
+        use_gradcam: bool = True
     ) -> str:
         """
         Complete PGCap pipeline (Algorithm 1).
@@ -528,15 +797,30 @@ class PGCapFramework:
         Args:
             image: Input image
             return_intermediate: If True, return intermediate results
+            use_gradcam: If True, use proper Grad-CAM (slower but more accurate)
             
         Returns:
             Final corrected caption (or dict if return_intermediate=True)
         """
-        # Step 1: Encode image
-        image_embeddings = self.encode_image(image)
+        # Step 1: Generate initial caption with gradient tracking
+        if use_gradcam:
+            try:
+                initial_caption, logits = self.generate_with_gradients(image, max_length=50)
+            except Exception as e:
+                print(f"Warning: Grad-CAM generation failed ({e}), falling back to standard generation")
+                use_gradcam = False
         
-        # Step 2: Generate initial caption
-        initial_caption, logits = self.generate_initial_caption(image_embeddings)
+        if not use_gradcam:
+            # Fallback: standard generation without gradients
+            if hasattr(self.base_lvlm, 'generate_caption'):
+                initial_caption = self.base_lvlm.generate_caption(image, max_length=50)
+                logits = self.base_lvlm.get_logits()
+                if logits is None:
+                    vocab_size = len(self.base_lvlm.tokenizer)
+                    logits = torch.zeros(1, 1, vocab_size)
+            else:
+                image_embeddings = self.encode_image(image)
+                initial_caption, logits = self.generate_initial_caption_from_embeddings(image_embeddings)
         
         # Step 3: Compute hallucination mask
         hallucination_mask = self.compute_hallucination_mask(
@@ -556,7 +840,8 @@ class PGCapFramework:
                 'initial_caption': initial_caption,
                 'hallucination_mask': hallucination_mask,
                 'final_caption': final_caption,
-                'num_hallucinations': sum(hallucination_mask)
+                'num_hallucinations': sum(hallucination_mask),
+                'used_gradcam': use_gradcam
             }
         
         return final_caption
@@ -666,10 +951,12 @@ class PGCapTrainer:
                         batch['initial_caption'][i],
                         batch['mask'][i]
                     )
-                    input_texts.append(input_text)
+                    # For causal LM, concatenate input and target
+                    combined_text = input_text + " " + batch['ground_truth'][i]
+                    input_texts.append(combined_text)
                     target_texts.append(batch['ground_truth'][i])
                 
-                # Tokenize
+                # Tokenize combined input
                 inputs = self.rewriter.tokenizer(
                     input_texts,
                     return_tensors='pt',
@@ -678,16 +965,21 @@ class PGCapTrainer:
                     max_length=512
                 ).to(self.device)
                 
-                labels = self.rewriter.tokenizer(
-                    target_texts,
-                    return_tensors='pt',
-                    padding=True,
-                    truncation=True,
-                    max_length=512
-                )['input_ids'].to(self.device)
+                # Create labels: -100 for input portion, actual tokens for target portion
+                labels = inputs['input_ids'].clone()
+                
+                # For each sample, find where the target starts and mask everything before it
+                for i, (input_text, target_text) in enumerate(zip(input_texts, target_texts)):
+                    # Tokenize input and target separately to find the boundary
+                    input_only_len = len(self.rewriter.tokenizer.encode(input_text.replace(" " + target_text, "")))
+                    # Mask the input portion
+                    labels[i, :input_only_len] = -100
+                
+                # Also mask padding tokens
+                labels[labels == self.rewriter.tokenizer.pad_token_id] = -100
                 
                 # Forward pass
-                outputs = self.rewriter(
+                outputs = self.rewriter.model(
                     input_ids=inputs['input_ids'],
                     attention_mask=inputs['attention_mask'],
                     labels=labels
